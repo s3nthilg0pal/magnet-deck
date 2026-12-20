@@ -1,0 +1,5 @@
+body{margin:0}
+.app-header{border-bottom:1px solid var(--gray-a5);background:var(--color-background)}
+.brand-button{display:flex;align-items:center;gap:8px;padding:0;border:0;background:none;color:inherit;font:inherit;cursor:pointer}
+.form-fieldset{border:0;padding:0;margin:0;min-width:0}
+.magnet-input textarea{font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:13px}
