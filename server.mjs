@@ -82,6 +82,23 @@ async function qbit(qbitCfg){
   return call
 }
 
+function isQbitAddAccepted(status,text){
+  if(status===204||text==='Ok.') return true
+  try{
+    const parsed=JSON.parse(text)
+    if(parsed&&typeof parsed==='object'&&!Array.isArray(parsed)){
+      return (
+        Number(parsed.success_count||0)>0||
+        Number(parsed.pending_count||0)>0||
+        (Array.isArray(parsed.added_torrent_ids)&&parsed.added_torrent_ids.length>0)
+      )
+    }
+  }catch{
+    // Non-JSON legacy response handled by explicit 'Ok.' check above.
+  }
+  return false
+}
+
 function makeArr(service,cfg){
   check(cfg?.url,'Configure '+service+' URL in Settings')
   check(cfg?.apiKey,'Set '+service+' API key in Settings')
@@ -389,9 +406,12 @@ export async function api(input){
       body.set('category',category)
       const addRes=await qb('add',body)
       const addText=(await addRes.text()).trim()
-      check(addRes.status===204||addText==='Ok.','Magnet rejected',502)
+      check(isQbitAddAccepted(addRes.status,addText),'Magnet rejected',502)
       return message+'Submitted to qBittorrent.'
     }catch(error){
+      if(error instanceof HttpError&&error.message.startsWith('QBIT HTTP 409')){
+        throw new HttpError(409,message+'Already in qBittorrent (duplicate torrent).')
+      }
       const status=error instanceof HttpError?error.status:502
       throw new HttpError(status,message+'Check qBittorrent before retrying. '+error.message)
     }

@@ -668,3 +668,60 @@ test('qBittorrent 5.2+ HTTP 204 responses work for login and magnet add',async t
   })
   assert.match(addRes,/Submitted to qBittorrent\./)
 })
+
+test('qBittorrent WebAPI 2.15 JSON add responses and 409 duplicates are handled accurately',async t=>{
+  withEnv(t,{
+    RADARR_URL:'http://radarr',RADARR_KEY:'key',RADARR_CATEGORY:'radarr',
+    QBIT_URL:'http://qbit',QBIT_USERNAME:'admin',QBIT_PASSWORD:'pw'
+  })
+  const hash='bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
+  let addMock=()=>Response.json({success_count:1,pending_count:0,failure_count:0,added_torrent_ids:['abc']})
+
+  t.mock.method(globalThis,'fetch',async url=>{
+    const parsed=new URL(url)
+    switch(parsed.pathname){
+      case '/api/v2/auth/login':
+        return new Response(null,{status:204,headers:{'Set-Cookie':'SID=qb52; Path=/'}})
+      case '/api/v2/auth/logout':
+        return new Response(null,{status:204})
+      case '/api/v2/torrents/categories':
+        return Response.json({radarr:{}})
+      case '/api/v2/torrents/add':
+        return addMock()
+      case '/api/v3/movie/lookup':
+        return Response.json([{tmdbId:101,title:'MovieJSON',year:2026}])
+      case '/api/v3/rootfolder':
+        return Response.json([{path:'/movies'}])
+      case '/api/v3/qualityprofile':
+        return Response.json([{id:1,name:'HD'}])
+      case '/api/v3/movie':
+        return Response.json([{tmdbId:101,title:'MovieJSON'}])
+      default:
+        throw Error(parsed.pathname)
+    }
+  })
+
+  const input={
+    action:'add',
+    type:'movie',
+    id:101,
+    profile:1,
+    root:'/movies',
+    magnet:`magnet:?xt=urn:btih:${hash}&dn=MovieJSON`
+  }
+
+  // 200 JSON success_count=1
+  assert.match(await api(input),/Submitted to qBittorrent\./)
+
+  // 202 JSON pending_count=1
+  addMock=()=>Response.json({success_count:0,pending_count:1,failure_count:0},{status:202})
+  assert.match(await api(input),/Submitted to qBittorrent\./)
+
+  // 200 JSON failure_count=1 (0 added/pending)
+  addMock=()=>Response.json({success_count:0,pending_count:0,failure_count:1})
+  await assert.rejects(api(input),/Magnet rejected/)
+
+  // 409 Conflict duplicate
+  addMock=()=>new Response(null,{status:409})
+  await assert.rejects(api(input),/Already in qBittorrent \(duplicate torrent\)\./)
+})
