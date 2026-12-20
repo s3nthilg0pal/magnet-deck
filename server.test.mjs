@@ -620,3 +620,51 @@ test('HTTP server validates routes, headers, sizes, and JSON responses',async t=
   assert.equal(proxied.status,200)
   assert.deepEqual(JSON.parse(proxied.body),[true,false,false])
 })
+
+test('qBittorrent 5.2+ HTTP 204 responses work for login and magnet add',async t=>{
+  withEnv(t,{
+    RADARR_URL:'http://radarr',RADARR_KEY:'key',RADARR_CATEGORY:'radarr',
+    QBIT_URL:'http://qbit',QBIT_USERNAME:'admin',QBIT_PASSWORD:'pw'
+  })
+  const hash='aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+  t.mock.method(globalThis,'fetch',async(url,{headers})=>{
+    const parsed=new URL(url)
+    switch(parsed.pathname){
+      case '/api/v2/auth/login':
+        return new Response(null,{status:204,headers:{'Set-Cookie':'SID=qb52; Path=/; HttpOnly'}})
+      case '/api/v2/auth/logout':
+        assert.equal(headers.Cookie,'SID=qb52')
+        return new Response(null,{status:204})
+      case '/api/v2/torrents/categories':
+        assert.equal(headers.Cookie,'SID=qb52')
+        return Response.json({radarr:{}})
+      case '/api/v2/torrents/add':
+        assert.equal(headers.Cookie,'SID=qb52')
+        return new Response(null,{status:204})
+      case '/api/v3/movie/lookup':
+        return Response.json([{tmdbId:99,title:'Demo',year:2025}])
+      case '/api/v3/rootfolder':
+        return Response.json([{path:'/movies'}])
+      case '/api/v3/qualityprofile':
+        return Response.json([{id:1,name:'HD'}])
+      case '/api/v3/movie':
+        return Response.json([{tmdbId:99,title:'Demo'}])
+      default:
+        throw Error(parsed.pathname)
+    }
+  })
+
+  const testRes=await api({action:'testService',service:'qbit',config:{}})
+  assert.equal(testRes.ok,true)
+  assert.match(testRes.message,/Connected to qBittorrent \(1 category\)/)
+
+  const addRes=await api({
+    action:'add',
+    type:'movie',
+    id:99,
+    profile:1,
+    root:'/movies',
+    magnet:`magnet:?xt=urn:btih:${hash}&dn=Demo`
+  })
+  assert.match(addRes,/Submitted to qBittorrent\./)
+})

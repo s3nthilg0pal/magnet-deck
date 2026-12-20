@@ -64,7 +64,8 @@ async function qbit(qbitCfg){
     method:'POST',
     body:new URLSearchParams({username:qbitCfg.username,password:qbitCfg.password})
   })
-  check((await res.text()).trim()==='Ok.','qBittorrent login failed',502)
+  const loginText=(await res.text()).trim()
+  check(res.status===204||loginText==='Ok.','qBittorrent login failed',502)
   const setCookies=typeof res.headers.getSetCookie==='function'
     ? res.headers.getSetCookie()
     : (res.headers.get('set-cookie')?[res.headers.get('set-cookie')]:[])
@@ -386,7 +387,9 @@ export async function api(input){
       const body=new FormData()
       body.set('urls',normalizedMagnet)
       body.set('category',category)
-      check((await (await qb('add',body)).text()).trim()==='Ok.','Magnet rejected',502)
+      const addRes=await qb('add',body)
+      const addText=(await addRes.text()).trim()
+      check(addRes.status===204||addText==='Ok.','Magnet rejected',502)
       return message+'Submitted to qBittorrent.'
     }catch(error){
       const status=error instanceof HttpError?error.status:502
